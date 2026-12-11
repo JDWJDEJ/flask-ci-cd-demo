@@ -1,0 +1,92 @@
+name: Flask CI/CD Pipeline
+
+# 触发条件：push 到 main 分支后自动执行整条流水线
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch: {}
+
+jobs:
+  # 阶段一：安装依赖并运行单元测试
+  test:
+    name: Install Dependencies & Unit Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r app/requirements.txt
+
+      - name: Run unit tests with pytest
+        run: |
+          cd app
+          pytest -v
+
+  # 阶段二：构建 Docker 镜像并推送到 DockerHub
+  build-and-push:
+    name: Build Image & Push to DockerHub
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+        image_tag: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to DockerHub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Extract metadata (tags, labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/flask-ci-cd-demo
+          tags: |
+            latest
+            sha-${{ github.sha }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  # 阶段三：SSH 登录服务器，拉取新镜像并部署
+  deploy:
+    name: Deploy to Server via SSH
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          port: ${{ secrets.SSH_PORT }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+            docker pull ${{ secrets.DOCKERHUB_USERNAME }}/flask-ci-cd-demo:latest
+            docker rm -f flask-demo || true
+            docker run -d --name flask-demo -p 5000:5000 --restart always ${{ secrets.DOCKERHUB_USERNAME }}/flask-ci-cd-demo:latest
+            echo "Deploy finished. Running containers:"
+            docker ps --filter name=flask-demo
