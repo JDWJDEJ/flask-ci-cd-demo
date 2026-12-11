@@ -3,7 +3,7 @@
 - 姓名：王福龙
 - 学号：24281076
 - 应用：Docker 化的 Python Flask 应用
-- 流水线：push 到 main 分支后自动执行 → 安装依赖 → 运行单元测试 → 构建 Docker 镜像 → 推送到 DockerHub → 部署到服务器
+- 流水线：push 到 main 分支后自动执行 → 安装依赖 → 运行单元测试 → 构建 Docker 镜像 → 推送到 DockerHub
 
 ## 一、项目文件清单
 
@@ -24,18 +24,16 @@
 
 | 阶段（Job） | 执行步骤 | 作用 |
 |---|---|---|
-| `test` | 拉取代码 → 安装 Python 3.11 → 安装依赖 → 运行 pytest | 在合并/部署前先跑单元测试，发现代码错误，不让有问题的代码进入镜像 |
-| `build-and-push` | 登录 DockerHub → 启动 Buildx → 提取镜像标签 → 构建并推送镜像 | 把应用打包成 Docker 镜像，打上 `latest` 和 `sha-commitId` 两个标签推送到 DockerHub，供服务器拉取 |
-| `deploy` | 通过 SSH 登录服务器 → 登录 DockerHub → 拉取新镜像 → 停止旧容器 → 启动新容器 | 把 DockerHub 上的新镜像部署到云服务器，完成自动化上线 |
+| `test` | 拉取代码 → 安装 Python 3.11 → 安装依赖 → 运行 pytest | 在打包镜像前先跑单元测试，发现代码错误，不让有问题的代码进入镜像 |
+| `build-and-push` | 登录 DockerHub → 启动 Buildx → 提取镜像标签 → 构建并推送镜像 | 把应用打包成 Docker 镜像，打上 `latest` 和 `sha-commitId` 两个标签推送到 DockerHub，供后续部署使用 |
 
-依赖关系：`build-and-push` 依赖 `test`，`deploy` 依赖 `build-and-push`；前一阶段失败，后面阶段不会执行。
+依赖关系：`build-and-push` 依赖 `test`；测试阶段失败，构建推送阶段不会执行。
 
 ## 三、前置准备
 
 1. 一个 GitHub 仓库（公开或私有均可），代码推送到 `main` 分支。
 2. 一个 DockerHub 账号（官网 hub.docker.com 免费注册）。
-3. 一台云服务器（Ubuntu/CentOS 均可），已安装 Docker，服务器安全组放行 5000 端口和 SSH 端口。
-4. 本地已安装 Git；如要本地验证，还需 Python 3.11 或 Docker Desktop。
+3. 本地已安装 Git；如要本地验证，还需 Python 3.11 或 Docker Desktop。
 
 ## 四、在 GitHub 上配置 Secrets（必做）
 
@@ -58,25 +56,6 @@
 |---|---|---|
 | `DOCKERHUB_USERNAME` | 你的 DockerHub 用户名 | 镜像仓库命名空间 |
 | `DOCKERHUB_TOKEN` | 4.1 中生成的访问令牌 | 推送镜像时的密码 |
-| `SSH_HOST` | 服务器公网 IP（如 `123.45.67.89`） | 部署目标服务器 |
-| `SSH_USER` | 服务器登录用户名（如 `root` 或 `ubuntu`） | SSH 登录账号 |
-| `SSH_PORT` | SSH 端口（默认 `22`） | 一般填 `22` |
-| `SSH_PRIVATE_KEY` | 本地 SSH 私钥文件的完整内容 | 对应公钥已写入服务器 `~/.ssh/authorized_keys` |
-
-### 4.3 SSH 私钥获取方式（没有密钥时）
-
-Windows 打开 PowerShell 执行：
-
-```powershell
-ssh-keygen -t ed25519 -C "github-actions"
-```
-
-一路回车（不设密码），生成两个文件：
-
-- 公钥：`C:\Users\admin\.ssh\id_ed25519.pub`
-- 私钥：`C:\Users\admin\.ssh\id_ed25519`
-
-把公钥内容追加到服务器的 `~/.ssh/authorized_keys`；再用记事本打开私钥文件，**从 `-----BEGIN OPENSSH PRIVATE KEY-----` 到 `-----END OPENSSH PRIVATE KEY-----` 的全部内容**（含首尾两行）粘贴到 `SSH_PRIVATE_KEY` Secret 中。
 
 ## 五、把代码推送到 GitHub 触发流水线
 
@@ -95,7 +74,7 @@ git push -u origin main
 
 1. 进入仓库顶部 **Actions** 标签页，能看到一条以提交信息命名的流水线记录。
 2. 黄色圆点表示正在执行，绿色对勾表示成功，红色叉号表示失败。
-3. 点击记录进入详情，可看到 `test`、`build-and-push`、`deploy` 三个 Job，逐个展开可查看每一步日志。
+3. 点击记录进入详情，可看到 `test`、`build-and-push` 两个 Job，逐个展开可查看每一步日志。
 
 ## 六、本地验证（可选，推送前先自检）
 
@@ -128,7 +107,7 @@ docker run -d --name flask-demo -p 5000:5000 flask-ci-cd-demo
 如果某个 Job 是红色叉号：
 
 1. 在 Actions 详情页点开失败的 Job，展开红色步骤，复制完整失败日志。
-2. 把日志粘贴给 AI，说明流水线阶段（测试 / 构建 / 部署），让 AI 定位报错原因并给出修复方案。
+2. 把日志粘贴给 AI，说明流水线阶段（测试 / 构建推送），让 AI 定位报错原因并给出修复方案。
 3. 修复后重新提交推送，流水线再次自动执行。
 
 常见失败场景、日志示例与 AI 修复过程见上级目录 `③ 失败修复记录`。

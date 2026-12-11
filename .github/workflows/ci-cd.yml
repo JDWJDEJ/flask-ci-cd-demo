@@ -36,8 +36,6 @@ jobs:
     name: Build Image & Push to DockerHub
     needs: test
     runs-on: ubuntu-latest
-    outputs:
-        image_tag: ${{ steps.meta.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -68,25 +66,3 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-
-  # 阶段三：SSH 登录服务器，拉取新镜像并部署
-  deploy:
-    name: Deploy to Server via SSH
-    needs: build-and-push
-    runs-on: ubuntu-latest
-    steps:
-      - name: Deploy over SSH
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          port: ${{ secrets.SSH_PORT }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            set -e
-            echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
-            docker pull ${{ secrets.DOCKERHUB_USERNAME }}/flask-ci-cd-demo:latest
-            docker rm -f flask-demo || true
-            docker run -d --name flask-demo -p 5000:5000 --restart always ${{ secrets.DOCKERHUB_USERNAME }}/flask-ci-cd-demo:latest
-            echo "Deploy finished. Running containers:"
-            docker ps --filter name=flask-demo
